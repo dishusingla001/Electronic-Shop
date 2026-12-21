@@ -1,0 +1,824 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleKey {
+  OWNER
+  ADMIN
+  INVENTORY
+  SALES
+  SUPPORT
+  ANALYST
+  CUSTOMER
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum OrderStatus {
+  AWAITING_PAYMENT
+  PAID
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  EXPIRED
+  PAYMENT_REVIEW
+}
+
+enum PaymentProvider {
+  MANUAL
+  STRIPE
+}
+
+enum PaymentStatus {
+  PENDING
+  CAPTURED
+  FAILED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum RefundStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum MovementKind {
+  ADJUSTMENT
+  RECEIPT
+  RESERVATION
+  RELEASE
+  SALE
+}
+
+enum PurchaseStatus {
+  DRAFT
+  ORDERED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum ReviewStatus {
+  PUBLISHED
+  HIDDEN
+}
+
+enum SourceKind {
+  RETAILER
+  MANUFACTURER
+  NEWS
+  WEB_SEARCH
+  MANUAL_FEED
+}
+
+enum ResearchStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum AlertType {
+  LOW_STOCK
+  PRICE_BELOW
+  PAYMENT_REVIEW
+  RESEARCH_FAILED
+}
+
+enum AlertStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+model User {
+  id              String           @id @default(uuid()) @db.Uuid
+  email           String           @unique @db.VarChar(254)
+  name            String           @db.VarChar(100)
+  passwordHash    String
+  status          UserStatus       @default(ACTIVE)
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
+  roles           UserRole[]
+  sessions        Session[]
+  customer        Customer?
+  cart            Cart?
+  wishlist        WishlistItem[]
+  ordersCreated   Order[]          @relation("OrderCreator")
+  reviews         Review[]
+  auditLogs       AuditLog[]
+  movements       StockMovement[]
+  purchaseOrders  PurchaseOrder[]
+  research        ResearchRun[]
+  alertRules      AlertRule[]
+  alerts          Alert[]
+  supportRequests SupportRequest[]
+
+  @@index([createdAt])
+}
+
+model SupportRequest {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  topic     String   @db.VarChar(100)
+  message   String   @db.VarChar(3000)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  key         RoleKey          @unique
+  users       UserRole[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id    String           @id @default(uuid()) @db.Uuid
+  code  String           @unique @db.VarChar(80)
+  roles RolePermission[]
+}
+
+model UserRole {
+  userId String @db.Uuid
+  roleId String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+}
+
+model RolePermission {
+  roleId       String     @db.Uuid
+  permissionId String     @db.Uuid
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model Session {
+  id        String         @id @default(uuid()) @db.Uuid
+  userId    String         @db.Uuid
+  expiresAt DateTime       @db.Timestamptz(3)
+  revokedAt DateTime?      @db.Timestamptz(3)
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokens    RefreshToken[]
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  tokenHash String    @unique @db.Char(64)
+  sessionId String    @db.Uuid
+  expiresAt DateTime  @db.Timestamptz(3)
+  usedAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  session   Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+}
+
+model Customer {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String?   @unique @db.Uuid
+  name             String    @db.VarChar(100)
+  email            String?   @db.VarChar(254)
+  phone            String?   @db.VarChar(30)
+  notes            String?   @db.VarChar(2000)
+  marketingConsent Boolean   @default(false)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
+  user             User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  addresses        Address[]
+  orders           Order[]
+
+  @@index([email])
+  @@index([createdAt])
+}
+
+model Address {
+  id         String   @id @default(uuid()) @db.Uuid
+  customerId String   @db.Uuid
+  name       String   @db.VarChar(100)
+  line1      String   @db.VarChar(150)
+  line2      String?  @db.VarChar(150)
+  city       String   @db.VarChar(80)
+  region     String   @db.VarChar(80)
+  postalCode String   @db.VarChar(20)
+  country    String   @db.Char(2)
+  phone      String   @db.VarChar(30)
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+}
+
+model Category {
+  id            String         @id @default(uuid()) @db.Uuid
+  name          String         @db.VarChar(80)
+  slug          String         @unique @db.VarChar(100)
+  parentId      String?        @db.Uuid
+  active        Boolean        @default(true)
+  parent        Category?      @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children      Category[]     @relation("CategoryTree")
+  products      Product[]
+  launches      MarketLaunch[]
+  demandSignals DemandSignal[]
+
+  @@index([parentId])
+}
+
+model Brand {
+  id       String    @id @default(uuid()) @db.Uuid
+  name     String    @unique @db.VarChar(80)
+  slug     String    @unique @db.VarChar(100)
+  products Product[]
+}
+
+model Product {
+  id          String         @id @default(uuid()) @db.Uuid
+  slug        String         @unique @db.VarChar(150)
+  name        String         @db.VarChar(150)
+  description String         @db.VarChar(5000)
+  categoryId  String         @db.Uuid
+  brandId     String         @db.Uuid
+  active      Boolean        @default(true)
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @db.Timestamptz(3)
+  category    Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  brand       Brand          @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  variants    Variant[]
+  media       ProductMedia[]
+  reviews     Review[]
+
+  @@index([categoryId, active])
+  @@index([brandId, active])
+  @@index([createdAt])
+}
+
+model ProductMedia {
+  id        String  @id @default(uuid()) @db.Uuid
+  productId String  @db.Uuid
+  url       String
+  alt       String  @db.VarChar(200)
+  position  Int     @default(0)
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, position])
+}
+
+model Variant {
+  id            String              @id @default(uuid()) @db.Uuid
+  productId     String              @db.Uuid
+  sku           String              @unique @db.VarChar(100)
+  name          String              @db.VarChar(100)
+  gtin          String?             @unique @db.VarChar(20)
+  priceMinor    BigInt
+  costMinor     BigInt              @default(0)
+  currency      String              @default("INR") @db.Char(3)
+  taxRateBps    Int                 @default(0)
+  active        Boolean             @default(true)
+  createdAt     DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime            @updatedAt @db.Timestamptz(3)
+  product       Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
+  attributes    VariantAttribute[]
+  inventory     InventoryBalance[]
+  movements     StockMovement[]
+  cartItems     CartItem[]
+  wishlistItems WishlistItem[]
+  orderItems    OrderItem[]
+  purchaseItems PurchaseOrderItem[]
+  observations  MarketObservation[]
+  alertRules    AlertRule[]
+
+  @@index([productId, active])
+}
+
+model VariantAttribute {
+  variantId String  @db.Uuid
+  key       String  @db.VarChar(60)
+  value     String  @db.VarChar(200)
+  variant   Variant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@id([variantId, key])
+}
+
+model Location {
+  id             String             @id @default(uuid()) @db.Uuid
+  name           String             @unique @db.VarChar(100)
+  active         Boolean            @default(true)
+  isDefault      Boolean            @default(false)
+  inventory      InventoryBalance[]
+  movements      StockMovement[]
+  orders         Order[]
+  purchaseOrders PurchaseOrder[]
+}
+
+model InventoryBalance {
+  id         String   @id @default(uuid()) @db.Uuid
+  variantId  String   @db.Uuid
+  locationId String   @db.Uuid
+  onHand     Int      @default(0)
+  reserved   Int      @default(0)
+  version    Int      @default(0)
+  variant    Variant  @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  @@unique([variantId, locationId])
+  @@index([locationId])
+}
+
+model StockMovement {
+  id            String       @id @default(uuid()) @db.Uuid
+  variantId     String       @db.Uuid
+  locationId    String       @db.Uuid
+  actorId       String?      @db.Uuid
+  kind          MovementKind
+  deltaOnHand   Int
+  deltaReserved Int
+  reason        String       @db.VarChar(300)
+  referenceType String       @db.VarChar(50)
+  referenceId   String       @db.VarChar(100)
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  variant       Variant      @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  location      Location     @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  actor         User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([variantId, locationId, createdAt])
+  @@index([referenceType, referenceId])
+}
+
+model Supplier {
+  id             String          @id @default(uuid()) @db.Uuid
+  name           String          @db.VarChar(150)
+  email          String          @db.VarChar(254)
+  phone          String?         @db.VarChar(30)
+  leadDays       Int             @default(0)
+  active         Boolean         @default(true)
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  purchaseOrders PurchaseOrder[]
+
+  @@index([name])
+}
+
+model PurchaseOrder {
+  id          String              @id @default(uuid()) @db.Uuid
+  number      String              @unique
+  supplierId  String              @db.Uuid
+  locationId  String              @db.Uuid
+  createdById String              @db.Uuid
+  status      PurchaseStatus      @default(DRAFT)
+  currency    String              @db.Char(3)
+  totalMinor  BigInt
+  createdAt   DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime            @updatedAt @db.Timestamptz(3)
+  supplier    Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  location    Location            @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  createdBy   User                @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  items       PurchaseOrderItem[]
+  receipts    GoodsReceipt[]
+
+  @@index([status, createdAt])
+}
+
+model PurchaseOrderItem {
+  id               String             @id @default(uuid()) @db.Uuid
+  purchaseOrderId  String             @db.Uuid
+  variantId        String             @db.Uuid
+  quantity         Int
+  receivedQuantity Int                @default(0)
+  unitCostMinor    BigInt
+  purchaseOrder    PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  variant          Variant            @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  receiptItems     GoodsReceiptItem[]
+
+  @@unique([purchaseOrderId, variantId])
+}
+
+model GoodsReceipt {
+  id              String             @id @default(uuid()) @db.Uuid
+  purchaseOrderId String             @db.Uuid
+  receivedAt      DateTime           @default(now()) @db.Timestamptz(3)
+  reference       String             @db.VarChar(100)
+  purchaseOrder   PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  items           GoodsReceiptItem[]
+}
+
+model GoodsReceiptItem {
+  id             String            @id @default(uuid()) @db.Uuid
+  receiptId      String            @db.Uuid
+  purchaseItemId String            @db.Uuid
+  quantity       Int
+  receipt        GoodsReceipt      @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  purchaseItem   PurchaseOrderItem @relation(fields: [purchaseItemId], references: [id], onDelete: Restrict)
+
+  @@unique([receiptId, purchaseItemId])
+}
+
+model Cart {
+  id        String     @id @default(uuid()) @db.Uuid
+  userId    String     @unique @db.Uuid
+  updatedAt DateTime   @updatedAt @db.Timestamptz(3)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CartItem[]
+}
+
+model CartItem {
+  cartId    String  @db.Uuid
+  variantId String  @db.Uuid
+  quantity  Int
+  cart      Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  variant   Variant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@id([cartId, variantId])
+}
+
+model WishlistItem {
+  userId    String   @db.Uuid
+  variantId String   @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  variant   Variant  @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@id([userId, variantId])
+}
+
+model Order {
+  customerName  String        @db.VarChar(100)
+  id            String        @id @default(uuid()) @db.Uuid
+  number        String        @unique
+  customerId    String        @db.Uuid
+  createdById   String        @db.Uuid
+  locationId    String        @db.Uuid
+  status        OrderStatus   @default(AWAITING_PAYMENT)
+  currency      String        @db.Char(3)
+  subtotalMinor BigInt
+  taxMinor      BigInt
+  shippingMinor BigInt
+  totalMinor    BigInt
+  expiresAt     DateTime      @db.Timestamptz(3)
+  paidAt        DateTime?     @db.Timestamptz(3)
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @db.Timestamptz(3)
+  customer      Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdBy     User          @relation("OrderCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  location      Location      @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  address       OrderAddress?
+  items         OrderItem[]
+  payments      Payment[]
+  invoice       Invoice?
+
+  @@index([customerId, createdAt])
+  @@index([status, expiresAt])
+}
+
+model OrderAddress {
+  orderId    String  @id @db.Uuid
+  name       String  @db.VarChar(100)
+  line1      String  @db.VarChar(150)
+  line2      String? @db.VarChar(150)
+  city       String  @db.VarChar(80)
+  region     String  @db.VarChar(80)
+  postalCode String  @db.VarChar(20)
+  country    String  @db.Char(2)
+  phone      String  @db.VarChar(30)
+  order      Order   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+}
+
+model OrderItem {
+  id             String  @id @default(uuid()) @db.Uuid
+  orderId        String  @db.Uuid
+  variantId      String  @db.Uuid
+  productName    String  @db.VarChar(150)
+  variantName    String  @db.VarChar(100)
+  sku            String  @db.VarChar(100)
+  quantity       Int
+  unitPriceMinor BigInt
+  unitCostMinor  BigInt
+  taxRateBps     Int
+  subtotalMinor  BigInt
+  taxMinor       BigInt
+  totalMinor     BigInt
+  reserved       Boolean @default(true)
+  order          Order   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  variant        Variant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, variantId])
+}
+
+model Payment {
+  id                String          @id @default(uuid()) @db.Uuid
+  orderId           String          @db.Uuid
+  provider          PaymentProvider
+  status            PaymentStatus   @default(PENDING)
+  amountMinor       BigInt
+  currency          String          @db.Char(3)
+  providerReference String?         @unique
+  capturedAt        DateTime?       @db.Timestamptz(3)
+  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime        @updatedAt @db.Timestamptz(3)
+  order             Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  refunds           Refund[]
+
+  @@index([orderId])
+}
+
+model Refund {
+  id                String       @id @default(uuid()) @db.Uuid
+  paymentId         String       @db.Uuid
+  amountMinor       BigInt
+  reason            String       @db.VarChar(300)
+  status            RefundStatus @default(PENDING)
+  providerReference String?      @unique
+  createdAt         DateTime     @default(now()) @db.Timestamptz(3)
+  completedAt       DateTime?    @db.Timestamptz(3)
+  payment           Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  creditNote        CreditNote?
+
+  @@index([paymentId, status])
+}
+
+model Invoice {
+  id            String       @id @default(uuid()) @db.Uuid
+  number        String       @unique
+  orderId       String       @unique @db.Uuid
+  currency      String       @db.Char(3)
+  subtotalMinor BigInt
+  taxMinor      BigInt
+  shippingMinor BigInt
+  totalMinor    BigInt
+  issuedAt      DateTime     @default(now()) @db.Timestamptz(3)
+  order         Order        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  creditNotes   CreditNote[]
+}
+
+model CreditNote {
+  id          String   @id @default(uuid()) @db.Uuid
+  number      String   @unique
+  invoiceId   String   @db.Uuid
+  refundId    String   @unique @db.Uuid
+  amountMinor BigInt
+  issuedAt    DateTime @default(now()) @db.Timestamptz(3)
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  refund      Refund   @relation(fields: [refundId], references: [id], onDelete: Restrict)
+}
+
+model Sequence {
+  key   String @id @db.VarChar(80)
+  value Int    @default(0)
+}
+
+model IdempotencyRecord {
+  scope       String   @db.VarChar(200)
+  key         String   @db.VarChar(128)
+  requestHash String   @db.Char(64)
+  resourceId  String   @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([scope, key])
+  @@index([createdAt])
+}
+
+model WebhookEvent {
+  provider    String   @db.VarChar(30)
+  eventId     String   @db.VarChar(200)
+  payloadHash String   @db.Char(64)
+  processedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([provider, eventId])
+}
+
+model Review {
+  id        String       @id @default(uuid()) @db.Uuid
+  userId    String       @db.Uuid
+  productId String       @db.Uuid
+  rating    Int
+  title     String       @db.VarChar(120)
+  body      String       @db.VarChar(3000)
+  status    ReviewStatus @default(PUBLISHED)
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime     @updatedAt @db.Timestamptz(3)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  product   Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, productId])
+  @@index([productId, status, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  action     String   @db.VarChar(100)
+  entityType String   @db.VarChar(60)
+  entityId   String   @db.VarChar(100)
+  requestId  String   @db.VarChar(100)
+  metadata   Json?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+model MarketSource {
+  id            String              @id @default(uuid()) @db.Uuid
+  name          String              @db.VarChar(150)
+  url           String              @unique
+  kind          SourceKind
+  active        Boolean             @default(true)
+  createdAt     DateTime            @default(now()) @db.Timestamptz(3)
+  observations  MarketObservation[]
+  evidence      ResearchEvidence[]
+  launches      MarketLaunch[]
+  demandSignals DemandSignal[]
+}
+
+model MarketObservation {
+  id          String       @id @default(uuid()) @db.Uuid
+  sourceId    String       @db.Uuid
+  variantId   String?      @db.Uuid
+  title       String       @db.VarChar(250)
+  priceMinor  BigInt?
+  currency    String?      @db.Char(3)
+  region      String       @db.VarChar(60)
+  condition   String       @db.VarChar(60)
+  warranty    String?      @db.VarChar(200)
+  evidenceUrl String
+  observedAt  DateTime     @db.Timestamptz(3)
+  collectedAt DateTime     @default(now()) @db.Timestamptz(3)
+  provenance  String       @db.VarChar(40)
+  source      MarketSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  variant     Variant?     @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@index([variantId, observedAt])
+  @@index([sourceId, observedAt])
+}
+
+model ResearchRun {
+  id          String             @id @default(uuid()) @db.Uuid
+  userId      String             @db.Uuid
+  query       String             @db.VarChar(500)
+  region      String             @db.VarChar(60)
+  status      ResearchStatus     @default(PENDING)
+  provider    String             @db.VarChar(40)
+  kind        ResearchKind       @default(GENERAL)
+  summary     String?
+  errorCode   String?            @db.VarChar(100)
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  completedAt DateTime?          @db.Timestamptz(3)
+  user        User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  evidence    ResearchEvidence[]
+
+  @@index([userId, createdAt])
+}
+
+model ResearchEvidence {
+  id          String       @id @default(uuid()) @db.Uuid
+  researchId  String       @db.Uuid
+  sourceId    String       @db.Uuid
+  title       String       @db.VarChar(250)
+  excerpt     String       @db.VarChar(3000)
+  retrievedAt DateTime     @default(now()) @db.Timestamptz(3)
+  research    ResearchRun  @relation(fields: [researchId], references: [id], onDelete: Cascade)
+  source      MarketSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+
+  @@unique([researchId, sourceId])
+}
+
+model AlertRule {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  name      String    @db.VarChar(120)
+  type      AlertType
+  variantId String?   @db.Uuid
+  threshold BigInt
+  currency  String?   @db.Char(3)
+  region    String?   @db.VarChar(60)
+  active    Boolean   @default(true)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  variant   Variant?  @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  alerts    Alert[]
+
+  @@index([active, type])
+}
+
+model Alert {
+  id        String      @id @default(uuid()) @db.Uuid
+  userId    String?     @db.Uuid
+  ruleId    String?     @db.Uuid
+  type      AlertType
+  status    AlertStatus @default(OPEN)
+  entityKey String      @db.VarChar(200)
+  title     String      @db.VarChar(200)
+  message   String      @db.VarChar(1000)
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime    @updatedAt @db.Timestamptz(3)
+  user      User?       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  rule      AlertRule?  @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+
+  @@index([userId, status, createdAt])
+}
+
+model Job {
+  id         String    @id @default(uuid()) @db.Uuid
+  kind       String    @db.VarChar(60)
+  resourceId String    @db.Uuid
+  payload    Json
+  status     JobStatus @default(PENDING)
+  attempts   Int       @default(0)
+  nextRunAt  DateTime  @default(now()) @db.Timestamptz(3)
+  leaseUntil DateTime? @db.Timestamptz(3)
+  lockedBy   String?   @db.VarChar(100)
+  lastError  String?   @db.VarChar(300)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@unique([kind, resourceId])
+  @@index([status, nextRunAt])
+}
+
+enum ResearchKind {
+  GENERAL
+  LATEST_LAUNCHES
+  UPCOMING_PRODUCTS
+  COMPETITOR_RESEARCH
+}
+
+enum LaunchStatus {
+  UNCONFIRMED
+  ANNOUNCED
+  UPCOMING
+  RELEASED
+}
+
+model MarketLaunch {
+  id          String       @id @default(uuid()) @db.Uuid
+  sourceId    String       @db.Uuid
+  categoryId  String?      @db.Uuid
+  name        String       @db.VarChar(150)
+  brandName   String       @db.VarChar(100)
+  model       String       @db.VarChar(100)
+  region      String       @db.VarChar(60)
+  status      LaunchStatus @default(UNCONFIRMED)
+  announcedAt DateTime?    @db.Timestamptz(3)
+  releaseDate DateTime?    @db.Timestamptz(3)
+  evidenceUrl String
+  provenance  String       @default("MANUAL_IMPORT") @db.VarChar(40)
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  source      MarketSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  category    Category?    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@index([status, releaseDate])
+  @@index([region, createdAt])
+}
+
+model DemandSignal {
+  id               String       @id @default(uuid()) @db.Uuid
+  sourceId         String       @db.Uuid
+  categoryId       String?      @db.Uuid
+  term             String       @db.VarChar(150)
+  region           String       @db.VarChar(60)
+  normalizationKey String       @db.VarChar(100)
+  indexValue       Decimal      @db.Decimal(7, 3)
+  periodStart      DateTime     @db.Timestamptz(3)
+  periodEnd        DateTime     @db.Timestamptz(3)
+  observedAt       DateTime     @db.Timestamptz(3)
+  evidenceUrl      String
+  provenance       String       @default("MANUAL_IMPORT") @db.VarChar(40)
+  source           MarketSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  category         Category?    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@unique([sourceId, term, region, periodStart, periodEnd])
+  @@index([term, region, periodStart])
+}
+
+model RateLimitBucket {
+  key     String   @id @db.VarChar(120)
+  hits    Int      @default(0)
+  resetAt DateTime @db.Timestamptz(3)
+
+  @@index([resetAt])
+}

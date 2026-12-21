@@ -1,0 +1,63 @@
+name: BrandMart verification
+on:
+  push:
+    paths:
+      [
+        'backend/**',
+        'src/**',
+        'scripts/**',
+        'tests/**',
+        'package*.json',
+        '*.config.ts',
+        '.github/workflows/backend.yml',
+      ]
+  pull_request:
+    paths:
+      [
+        'backend/**',
+        'src/**',
+        'scripts/**',
+        'tests/**',
+        'package*.json',
+        '*.config.ts',
+        '.github/workflows/backend.yml',
+      ]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npm run build
+      - run: npm test
+      - run: npm audit --audit-level=moderate
+  full-stack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+      - run: npm ci
+      - run: npm --prefix backend ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm test

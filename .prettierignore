@@ -1,0 +1,9 @@
+node_modules
+dist
+test-results
+playwright-report
+package-lock.json
+public/images
+public/fonts
+backend/.local
+backend/docs/openapi.json
